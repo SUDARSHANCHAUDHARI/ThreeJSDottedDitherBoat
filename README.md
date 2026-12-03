@@ -1,10 +1,20 @@
 # ThreeJSDottedDitherBoat
 
+**Live demo:** https://ditherboat.sudarshantechlabs.com
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
 > A rowboat with a gull on rippling water, drawn in ordered-dither dots that stick to the surfaces, from green day through gold sunset to navy night, rendered live with three.js.
 
 ThreeJSDottedDitherBoat is a single-page WebGL piece. A small white rowboat sits on calm water with a gull perched on its stern, rings spreading slowly out from the hull. Every surface is broken into dots by an 8x8 ordered (Bayer) dither, and the dots belong to the surfaces: the pattern on the water stays on the water and the pattern on the boat rides with the boat. It is for anyone who likes print-style dithering and wants to see it move.
+
+## Screenshots
+
+![ThreeJSDottedDitherBoat screenshot 1](screenshots/screenshot-1.jpg)
+![ThreeJSDottedDitherBoat screenshot 2](screenshots/screenshot-2.jpg)
+![ThreeJSDottedDitherBoat screenshot 3](screenshots/screenshot-3.jpg)
+![ThreeJSDottedDitherBoat screenshot 4](screenshots/screenshot-4.jpg)
+![ThreeJSDottedDitherBoat screenshot 5](screenshots/screenshot-5.jpg)
 
 ## Overview
 
@@ -53,6 +63,22 @@ Requirements: a current browser with WebGL 2 and float render targets (`EXT_colo
 - HTML and CSS, no framework and no build step
 - Fonts: Chakra Petch and IBM Plex Mono from Google Fonts
 - Node checks: three.js r170 (MIT), fetched into `checks/vendor/` and not committed
+
+## Deployment
+
+Deployed to **Cloudflare Pages**, connected to this GitHub repo, at
+**https://ditherboat.sudarshantechlabs.com**. Every push to `main` deploys automatically.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | (empty, there is no build) |
+| Build output directory | `/` |
+
+`_headers` adds the security headers. There is no `_redirects`: it is one page with no routes.
+
+**Visit counter.** `functions/api/visits.js` is a Cloudflare Pages Function at `/api/visits` (GET reads, POST adds one). The page counts one visit per browser per day and shows the total in the top-left corner. The count is stored in the shared D1 database `sudarshantechlabs-visits`, bound to the Pages project as `DB`, in the row `ditherboat`; the table creates itself. Without the binding, or on a local server, the counter simply stays hidden.
 
 ## License
 
