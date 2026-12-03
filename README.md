@@ -1,10 +1,10 @@
-# DottedDitherBoat
+# ThreeJSDottedDitherBoat
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
 > A rowboat with a gull on rippling water, drawn in ordered-dither dots that stick to the surfaces, from green day through gold sunset to navy night, rendered live with three.js.
 
-DottedDitherBoat is a single-page WebGL piece. A small white rowboat sits on calm water with a gull perched on its stern, rings spreading slowly out from the hull. Every surface is broken into dots by an 8x8 ordered (Bayer) dither, and the dots belong to the surfaces: the pattern on the water stays on the water and the pattern on the boat rides with the boat. It is for anyone who likes print-style dithering and wants to see it move.
+ThreeJSDottedDitherBoat is a single-page WebGL piece. A small white rowboat sits on calm water with a gull perched on its stern, rings spreading slowly out from the hull. Every surface is broken into dots by an 8x8 ordered (Bayer) dither, and the dots belong to the surfaces: the pattern on the water stays on the water and the pattern on the boat rides with the boat. It is for anyone who likes print-style dithering and wants to see it move.
 
 ## Overview
 
@@ -28,8 +28,8 @@ The boat, the gull and the water are all built in code: no model file, no textur
 Open the page through any static file server:
 
 ```sh
-git clone https://github.com/SUDARSHANCHAUDHARI/DottedDitherBoat.git
-cd DottedDitherBoat
+git clone https://github.com/SUDARSHANCHAUDHARI/ThreeJSDottedDitherBoat.git
+cd ThreeJSDottedDitherBoat
 python3 -m http.server 8080
 # open http://localhost:8080
 ```
