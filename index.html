@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dotted Dither Boat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* Layout: full-bleed dithered scene; the time-of-day rail sits on the left edge, centred, and the settings
+   button sits below it in the bottom-left corner. The panel opens to the right of both, so neither is covered. */
+:root {
+  --void: #03050a;
+  --ink: #c9d2c4;
+  --ink-dim: #7d877a;
+  --shadow: #000000;
+  --card: rgba(6, 10, 12, .82);
+  --edge: rgba(255, 255, 255, .10);
+  --track: rgba(255, 255, 255, .55);
+  --thumb: #f4f1e6;
+  --accent: #e8e2c8;
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+/* .panel and .nogl set display: grid, which would otherwise beat the browser's own [hidden] rule */
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--void); overflow: hidden; }
+body { font-family: var(--font-display); color: var(--ink); user-select: none; }
+canvas { display: block; width: 100vw; height: 100vh; }
+.hud { position: fixed; margin: 0; font-family: var(--font-data); font-size: 11px; line-height: 1.5; pointer-events: none; white-space: pre; text-shadow: 0 0 3px var(--shadow), 0 0 1px var(--shadow); }
+#hud { right: 14px; top: 12px; text-align: right; }
+
+/* vertical time-of-day slider: moon on top (night), sun at the bottom (day); kept clear of the settings button */
+#rail { position: fixed; left: 18px; top: 50%; transform: translateY(-50%); width: 30px; height: min(52vh, 420px, calc(100vh - 160px));
+        background: var(--card); border: 1px solid var(--edge); border-radius: 9px; touch-action: none; cursor: pointer; }
+#rail svg.icon { position: absolute; left: 50%; transform: translateX(-50%); width: 14px; height: 14px; fill: var(--accent); opacity: 0.9; }
+#moon { top: 8px; }
+#sun { bottom: 8px; }
+#track { position: absolute; left: 50%; top: 30px; bottom: 30px; width: 2px; transform: translateX(-50%); background: var(--track); border-radius: 1px; }
+#thumb { position: absolute; left: 50%; width: 14px; height: 7px; transform: translate(-50%, -50%); background: var(--thumb); border-radius: 4px; box-shadow: 0 0 6px rgba(0,0,0,0.6); }
+
+.menu-btn {
+  position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px; color: var(--ink);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.menu-btn:hover { border-color: var(--ink-dim); }
+.menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.menu-btn .bars { position: relative; width: 18px; height: 12px; }
+.menu-btn .bars span {
+  position: absolute; left: 0; width: 100%; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .2s ease, opacity .2s ease, top .2s ease;
+}
+.menu-btn .bars span:nth-child(1) { top: 0; }
+.menu-btn .bars span:nth-child(2) { top: 5px; }
+.menu-btn .bars span:nth-child(3) { top: 10px; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(1) { top: 5px; transform: rotate(45deg); }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(2) { opacity: 0; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(3) { top: 5px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .menu-btn .bars span { transition: none; } }
+
+.panel {
+  position: fixed; left: calc(16px + 44px + 12px); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100% - 32px); overflow-y: auto;
+  width: min(300px, calc(100% - 88px)); box-sizing: border-box;
+  display: grid; gap: 10px; padding: 14px;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.panel h1 { margin: 0; font-size: .95rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.field { display: grid; gap: 4px; }
+.field-label, .row label { font-family: var(--font-data); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-dim); }
+.row { display: grid; grid-template-columns: 82px 1fr 48px; align-items: center; gap: 8px; }
+.row input[type="range"] { width: 100%; accent-color: var(--accent); min-width: 0; }
+.row output { font-family: var(--font-data); font-size: .72rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.panel input:focus-visible, .seg button:focus-visible, .action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; border: 1px solid var(--edge); border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.seg button {
+  font: 500 .8rem/1 var(--font-display); color: var(--ink-dim);
+  background: transparent; border: 0; border-radius: 6px; padding: 7px 8px; cursor: pointer;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { color: var(--void); background: var(--accent); }
+.action {
+  font: 500 .8rem/1 var(--font-display); color: var(--ink); cursor: pointer;
+  background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); border-radius: 8px; padding: 8px;
+}
+.action:hover { border-color: var(--ink-dim); }
+.note { margin: 0; font-family: var(--font-data); font-size: .66rem; line-height: 1.5; color: var(--ink-dim); }
+
+@media (max-width: 480px) {
+  .panel { width: calc(100% - 88px); gap: 8px; padding: 12px; }
+}
+
+.hint {
+  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  margin: 0; max-width: calc(100% - 92px); text-align: right;
+  font-family: var(--font-data); font-size: .7rem; letter-spacing: .04em; color: var(--ink-dim);
+  text-shadow: 0 0 3px var(--shadow), 0 0 1px var(--shadow);
+  pointer-events: none; transition: opacity .6s ease;
+}
+.hint.gone { opacity: 0; }
+@media (max-width: 600px) { .hint .keys { display: none; } }
+
+.nogl {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  text-align: center; color: var(--ink-dim); font-size: .95rem;
+}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A rowboat with a gull on its stern on rippling water, drawn in dithered dots. The slider on the left moves from day to sunset to night."></canvas>
+<div id="rail" title="time of day (P)">
+  <svg class="icon" id="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 1.2A7 7 0 1 0 14.8 11 5.6 5.6 0 0 1 10.6 1.2z"/></svg>
+  <div id="track"><div id="thumb"></div></div>
+  <svg class="icon" id="sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><g stroke="currentColor" style="stroke: var(--accent)" stroke-width="1.4" stroke-linecap="round"><path d="M8 .8v2M8 13.2v2M.8 8h2M13.2 8h2M2.9 2.9l1.4 1.4M11.7 11.7l1.4 1.4M2.9 13.1l1.4-1.4M11.7 4.3l1.4-1.4"/></g></svg>
+</div>
+<div class="hud" id="hud"></div>
+
+<button class="menu-btn" id="menu" type="button" aria-label="Settings" aria-expanded="false" aria-controls="panel">
+  <span class="bars" aria-hidden="true"><span></span><span></span><span></span></span>
+</button>
+
+<form class="panel" id="panel" autocomplete="off" hidden>
+  <h1>Dotted Dither Boat</h1>
+  <div class="field">
+    <span class="field-label" id="pal-label">Palette</span>
+    <div class="seg" role="group" aria-labelledby="pal-label">
+      <button type="button" id="pal-day" data-pal="0" aria-pressed="true">Day</button>
+      <button type="button" id="pal-sunset" data-pal="0.5" aria-pressed="false">Sunset</button>
+      <button type="button" id="pal-night" data-pal="1" aria-pressed="false">Night</button>
+    </div>
+  </div>
+  <div class="field">
+    <span class="field-label" id="motion-label">Motion</span>
+    <div class="seg" role="group" aria-labelledby="motion-label">
+      <button type="button" id="play" data-motion="play" aria-pressed="true">Play</button>
+      <button type="button" id="pause" data-motion="pause" aria-pressed="false">Pause</button>
+    </div>
+  </div>
+  <button type="button" class="action" id="restart">Restart</button>
+  <div class="row"><label for="dot">Dot size</label><input id="dot" type="range" min="2" max="6" step="0.5" value="2"><output for="dot" id="dot-v">2.0 px</output></div>
+  <div class="row"><label for="levels">Tones</label><input id="levels" type="range" min="2" max="8" step="1" value="4"><output for="levels" id="levels-v">4</output></div>
+  <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="2" step="0.1" value="1"><output for="speed" id="speed-v">1.0×</output></div>
+  <p class="note">The dots stick to the water, hull and gull, not to the screen. Keys: P palette, Space pause, R restart.</p>
+</form>
+
+<p class="hint" id="hint">Drag the left slider for day, sunset and night<span class="keys"> · P palette · Space pause · R restart</span></p>
+
+<div class="nogl" id="nogl" hidden>This page needs WebGL 2 with float render targets. Turn on hardware acceleration in your browser, then reload.</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------------------
+// Palettes. Slider value 0 = day (sun, bottom), 0.5 = sunset, 1 = night (moon, top).
+// Colours are display-space; colour management is off so they reach the screen as written.
+// ---------------------------------------------------------------------------
+const PALETTES = [
+  { name: 'day', at: 0.0,
+    deep: '#052e21', base: '#145f45', sky: '#5f9a78', crest: '#e4ecc0', glare: '#f6f0b8',
+    glareDir: [-0.6, 0.45, -0.75], glareAmt: 0.6, glarePow: 5.0, glitter: 0.0,
+    lightDir: [-0.55, 0.8, 0.35], lightCol: '#fff4dc', ambSky: '#a9cbb8', ambGround: '#3d7360',
+    rim: '#ffffff', rimAmt: 0.12, spec: 0.35, interior: 0.5, reflTint: '#eef3e2', reflAmt: 0.85,
+    stars: 0.0, crestAmt: 0.9, camDist: 6.4, camElev: 38, ink: 0.45 },
+  { name: 'sunset', at: 0.5,
+    deep: '#1a1705', base: '#4a3d12', sky: '#94722c', crest: '#d6d896', glare: '#ffd27a',
+    glareDir: [0.1, 0.3, -1.0], glareAmt: 0.45, glarePow: 7.0, glitter: 0.35,
+    lightDir: [0.25, 0.28, -1.0], lightCol: '#e08a34', ambSky: '#22170a', ambGround: '#0c0802',
+    rim: '#ff8c26', rimAmt: 1.2, spec: 0.8, interior: 0.45, reflTint: '#d9a24e', reflAmt: 0.6,
+    stars: 0.0, crestAmt: 0.8, camDist: 7.4, camElev: 35, ink: 0.4 },
+  { name: 'night', at: 1.0,
+    deep: '#010208', base: '#060c22', sky: '#0e1a3c', crest: '#3e5ea8', glare: '#c8d6ff',
+    glareDir: [0.0, 0.3, -1.0], glareAmt: 0.08, glarePow: 8.0, glitter: 1.3,
+    lightDir: [0.05, 0.32, -1.0], lightCol: '#5a6ea8', ambSky: '#05080f', ambGround: '#010204',
+    rim: '#9db8ff', rimAmt: 0.2, spec: 0.4, interior: 0.35, reflTint: '#3a4c80', reflAmt: 0.35,
+    stars: 1.0, crestAmt: 0.75, camDist: 9.4, camElev: 31, ink: 0.3 },
+];
+const PALETTE_STOPS = PALETTES.map((p) => p.at);
+
+const SCENE = {
+  boatLen: 3.2, boatBeam: 0.62,
+  boatPos: new THREE.Vector3(-0.35, 0, 0.25),
+  boatYaw: 1.22,                      // bow points right and a little toward the camera
+  camTarget: new THREE.Vector3(-0.1, 0.1, 0.25),
+  camFov: 32,
+  ringSpeed: 0.36, ringLen: 1.05, ringDecay: 6.5, ringLead: 9.0,
+  ditherLevels: 4, ditherGamma: 0.8, dotCss: 2.0,
+  sliderEase: 3.2,                    // 1/s, how fast the slider value follows its target
+};
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const col = (hex) => new THREE.Color(hex);
+
+function paletteAt(s) {
+  s = clamp(s, 0, 1);
+  let i = 0;
+  while (i < PALETTES.length - 2 && s > PALETTES[i + 1].at) i++;
+  const a = PALETTES[i], b = PALETTES[i + 1];
+  const t = smooth(0, 1, (s - a.at) / (b.at - a.at));
+  const out = { name: (s - a.at) / (b.at - a.at) < 0.5 ? a.name : b.name };
+  for (const k of Object.keys(a)) {
+    if (k === 'name' || k === 'at') continue;
+    const va = a[k], vb = b[k];
+    if (typeof va === 'number') out[k] = lerp(va, vb, t);
+    else if (Array.isArray(va)) out[k] = new THREE.Vector3(...va).normalize().lerp(new THREE.Vector3(...vb).normalize(), t).normalize();
+    else out[k] = col(va).lerp(col(vb), t);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// renderer and targets
+// ---------------------------------------------------------------------------
+THREE.ColorManagement.enabled = false;
+const canvas = document.getElementById('c');
+const nogl = () => { document.getElementById('nogl').hidden = false; };
+let renderer;
+try {
+  // three.js r170 only runs on WebGL 2 and throws here without it.
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+} catch (err) {
+  nogl();
+  throw err;
+}
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.autoClear = false;
+// The surface-coordinate pass renders into a float target.
+if (!renderer.extensions.has('EXT_color_buffer_float')) {
+  nogl();
+  throw new Error('Dotted Dither Boat: EXT_color_buffer_float is not available.');
+}
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+const rtOpts = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true };
+const colorRT = new THREE.WebGLRenderTarget(1, 1, { ...rtOpts, type: THREE.UnsignedByteType });
+const coordRT = new THREE.WebGLRenderTarget(1, 1, { ...rtOpts, type: THREE.FloatType });
+const reflRT = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, type: THREE.UnsignedByteType });
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(SCENE.camFov, 1, 0.1, 200);
+
+// Uniforms shared by every material (same objects, so one update reaches all of them).
+const U = {
+  uPass: { value: 0 },            // 0 colour, 1 surface coordinates for the dither pass
+  uMirror: { value: 0 },          // 1 while rendering the mirrored reflection scene
+  uTime: { value: 0 },
+  uDotPx: { value: 3 },
+  uUnit: { value: 1 / 4096 },
+  uFrameInv: { value: new THREE.Matrix4() }, // world -> boat-local, anchors the boat's dither
+  uLightDir: { value: new THREE.Vector3(0, 1, 0) },
+  uLightCol: { value: new THREE.Color() },
+  uAmbSky: { value: new THREE.Color() },
+  uAmbGround: { value: new THREE.Color() },
+  uRim: { value: new THREE.Color() },
+  uRimAmt: { value: 0 },
+  uSpec: { value: 0 },
+  uInterior: { value: 0.5 },
+};
+
+// ---------------------------------------------------------------------------
+// shared GLSL
+// ---------------------------------------------------------------------------
+const GLSL_NOISE = /* glsl */`
+float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + 1.0), u.x), u.y);
+}`;
+
+// Surface coordinates + per-axis fractal level. The level is how many octaves of the dither cell
+// we have to climb so one cell covers about uDotPx pixels; it is fractional, the dither pass
+// dissolves between the two neighbouring octaves.
+const GLSL_COORD = /* glsl */`
+vec4 surfaceCoord(vec2 s) {
+  vec2 fw = max(vec2(fwidth(s.x), fwidth(s.y)), vec2(1e-7));
+  vec2 lv = log2(fw * uDotPx / uUnit);
+  return vec4(s, lv);
+}`;
+
+// ---------------------------------------------------------------------------
+// solid material (boat, gull)
+// ---------------------------------------------------------------------------
+const SOLID_VERT = /* glsl */`
+attribute float aStrake;
+varying vec3 vW; varying vec3 vN; varying float vStrake;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  vN = normalize(mat3(modelMatrix) * normal);
+  vStrake = aStrake;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const SOLID_FRAG = /* glsl */`
+uniform float uPass, uMirror, uDotPx, uUnit, uRimAmt, uSpec, uInterior, uStrakes, uRail;
+uniform mat4 uFrameInv;
+uniform vec3 uAlbedo, uLightDir, uLightCol, uAmbSky, uAmbGround, uRim;
+varying vec3 vW; varying vec3 vN; varying float vStrake;
+${GLSL_COORD}
+void main() {
+  bool front = gl_FrontFacing;   // three.js already flips winding for the mirrored (negative-scale) copy
+  vec3 N = normalize(vN) * (front ? 1.0 : -1.0);
+  vec3 L = (uFrameInv * vec4(vW, 1.0)).xyz;           // boat-local position
+  if (uPass > 0.5) {
+    vec3 nl = abs(mat3(uFrameInv) * N);                 // boat-local normal picks the projection axis
+    vec2 s = nl.x > nl.y && nl.x > nl.z ? L.zy : (nl.y > nl.z ? L.xz + vec2(31.7, 0.0) : L.xy + vec2(0.0, 57.3));
+    gl_FragColor = surfaceCoord(s);
+    return;
+  }
+  if (uMirror > 0.5 && vW.y > 0.02) discard;           // mirrored copy: only what is under the plane
+  vec3 V = normalize(cameraPosition - vW);
+  float ndl = dot(N, uLightDir);
+  vec3 amb = mix(uAmbGround, uAmbSky, 0.5 + 0.5 * N.y);
+  vec3 c = uAlbedo * (amb + uLightCol * max(ndl, 0.0));
+  if (!front) c *= uInterior * (0.55 + 0.45 * smoothstep(-0.05, 0.4, L.y));
+  if (uStrakes > 0.5) { float k = fract(vStrake * 6.0); c *= 0.8 + 0.2 * smoothstep(0.0, 0.16, k); }
+  float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
+  float behind = clamp(0.5 - 0.5 * dot(V, uLightDir), 0.0, 1.0);
+  c += uRim * fres * (0.25 + behind) * uRimAmt * (1.0 + 3.0 * uRail);
+  vec3 H = normalize(uLightDir + V);
+  c += uLightCol * pow(max(dot(N, H), 0.0), 36.0) * uSpec * (0.35 + uRail);
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+function solidMaterial(albedo, opts = {}) {
+  return new THREE.ShaderMaterial({
+    vertexShader: SOLID_VERT, fragmentShader: SOLID_FRAG, side: THREE.DoubleSide,
+    uniforms: {
+      ...U,
+      uAlbedo: { value: col(albedo) },
+      uStrakes: { value: opts.strakes ? 1 : 0 },
+      uRail: { value: opts.rail ? 1 : 0 },
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// boat geometry (local frame: +z bow, +x starboard, +y up, waterline at y = 0)
+// ---------------------------------------------------------------------------
+const HULL = {
+  halfBeam: (u) => SCENE.boatBeam * (0.76 + 0.24 * smooth(0, 0.4, u)) * (1 - Math.pow(Math.max(0, (u - 0.4) / 0.6), 1.9)),
+  sheer: (u) => 0.3 + 0.2 * Math.pow(u, 4) + 0.06 * Math.pow(1 - u, 3),
+  keel: (u) => lerp(-0.13, -0.2, smooth(0, 0.3, u)) + (0.5 + 0.2) * Math.pow(smooth(0.78, 1, u), 1.6),
+  z: (u) => (u - 0.5) * SCENE.boatLen,
+};
+function hullPoint(u, v, side) {
+  const th = v * Math.PI / 2;
+  const k = HULL.keel(u), sh = HULL.sheer(u);
+  return new THREE.Vector3(side * HULL.halfBeam(u) * Math.pow(Math.sin(th), 0.85), k + (sh - k) * (1 - Math.cos(th)), HULL.z(u));
+}
+
+// Collect triangles and orient each one so its front face points along `outward`.
+function meshBuilder() {
+  const pos = [], strake = [];
+  return {
+    tri(a, b, c, sa, sb, sc, outward) {
+      const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+      if (n.dot(outward) < 0) { [b, c] = [c, b]; [sb, sc] = [sc, sb]; }
+      pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      strake.push(sa, sb, sc);
+    },
+    geometry() {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('aStrake', new THREE.Float32BufferAttribute(strake, 1));
+      g.computeVertexNormals();
+      return g;
+    },
+  };
+}
+
+function buildHull() {
+  const NU = 56, NV = 16;
+  const mb = meshBuilder();
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < NU; i++) {
+      for (let j = 0; j < NV; j++) {
+        const u0 = i / NU, u1 = (i + 1) / NU, v0 = j / NV, v1 = (j + 1) / NV;
+        const a = hullPoint(u0, v0, side), b = hullPoint(u1, v0, side), c = hullPoint(u0, v1, side), d = hullPoint(u1, v1, side);
+        const um = (u0 + u1) / 2, mid = (HULL.keel(um) + HULL.sheer(um)) / 2;
+        const ctr = hullPoint(um, (v0 + v1) / 2, side);
+        const out = new THREE.Vector3(ctr.x, ctr.y - mid, 0);
+        if (out.lengthSq() < 1e-6) out.set(side, 0, 0);
+        mb.tri(a, b, c, v0, v0, v1, out);
+        mb.tri(b, d, c, v0, v1, v1, out);
+      }
+    }
+  }
+  // transom (flat stern board)
+  const z0 = HULL.z(0), k0 = HULL.keel(0), s0 = HULL.sheer(0);
+  const centre = new THREE.Vector3(0, (k0 + s0) / 2, z0);
+  const ring = [];
+  for (let j = NV; j >= 0; j--) ring.push(hullPoint(0, j / NV, -1));
+  for (let j = 1; j <= NV; j++) ring.push(hullPoint(0, j / NV, 1));
+  for (let i = 0; i < ring.length - 1; i++) mb.tri(centre, ring[i], ring[i + 1], 0.5, 0.5, 0.5, new THREE.Vector3(0, 0, -1));
+  mb.tri(centre, ring[ring.length - 1], ring[0], 0.5, 0.5, 0.5, new THREE.Vector3(0, 0, -1));
+  return mb.geometry();
+}
+
+function buildFloor(y) {
+  const NU = 48;
+  const mb = meshBuilder();
+  const halfAt = (u) => {
+    const k = HULL.keel(u), sh = HULL.sheer(u);
+    if (y <= k) return 0;
+    const th = Math.acos(clamp(1 - (y - k) / (sh - k), -1, 1));
+    return HULL.halfBeam(u) * Math.pow(Math.sin(th), 0.85) * 0.97;
+  };
+  for (let i = 0; i < NU; i++) {
+    const u0 = i / NU, u1 = (i + 1) / NU;
+    const w0 = halfAt(u0), w1 = halfAt(u1);
+    const a = new THREE.Vector3(-w0, y, HULL.z(u0)), b = new THREE.Vector3(w0, y, HULL.z(u0));
+    const c = new THREE.Vector3(-w1, y, HULL.z(u1)), d = new THREE.Vector3(w1, y, HULL.z(u1));
+    const up = new THREE.Vector3(0, 1, 0);
+    mb.tri(a, b, c, 0, 0, 0, up);
+    mb.tri(b, d, c, 0, 0, 0, up);
+  }
+  return mb.geometry();
+}
+
+function railCurve(side) {
+  const pts = [];
+  for (let i = 0; i <= 40; i++) {
+    const u = i / 40;
+    pts.push(new THREE.Vector3(side * HULL.halfBeam(u), HULL.sheer(u) + 0.012, HULL.z(u)));
+  }
+  return new THREE.CatmullRomCurve3(pts);
+}
+
+function withStrake(geo, value) {
+  geo.setAttribute('aStrake', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count).fill(value), 1));
+  return geo;
+}
+
+const BOAT_COLORS = {
+  hull: '#dfe5dc', floor: '#7d8a80', rail: '#f2f2ea', seat: '#b9c2b6',
+  gullBody: '#f4f4ef', gullWing: '#8f979e', gullTip: '#1d1f22', gullBeak: '#e7b92f', gullLeg: '#d99a3a',
+};
+
+function buildBoat() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(buildHull(), solidMaterial(BOAT_COLORS.hull, { strakes: true })));
+  g.add(new THREE.Mesh(withStrake(buildFloor(0.07), 0), solidMaterial(BOAT_COLORS.floor)));
+  const railMat = solidMaterial(BOAT_COLORS.rail, { rail: true });
+  for (const side of [-1, 1]) g.add(new THREE.Mesh(withStrake(new THREE.TubeGeometry(railCurve(side), 64, 0.03, 8, false), 0), railMat));
+  const w0 = HULL.halfBeam(0), s0 = HULL.sheer(0) + 0.012;
+  const stern = new THREE.CatmullRomCurve3([new THREE.Vector3(-w0, s0, HULL.z(0)), new THREE.Vector3(w0, s0, HULL.z(0))]);
+  g.add(new THREE.Mesh(withStrake(new THREE.TubeGeometry(stern, 8, 0.03, 8, false), 0), railMat));
+  const seatMat = solidMaterial(BOAT_COLORS.seat);
+  for (const u of [0.3, 0.62]) {
+    const y = HULL.sheer(u) - 0.09;
+    const k = HULL.keel(u), sh = HULL.sheer(u);
+    const th = Math.acos(clamp(1 - (y - k) / (sh - k), -1, 1));
+    const half = HULL.halfBeam(u) * Math.pow(Math.sin(th), 0.85);
+    const seat = new THREE.Mesh(withStrake(new THREE.BoxGeometry(half * 2, 0.04, 0.24), 0), seatMat);
+    seat.position.set(0, y, HULL.z(u));
+    g.add(seat);
+  }
+  g.add(buildGull());
+  return g;
+}
+
+function buildGull() {
+  const gull = new THREE.Group();
+  const sph = (rx, ry, rz, x, y, z, mat) => {
+    const m = new THREE.Mesh(withStrake(new THREE.SphereGeometry(1, 20, 14), 0), mat);
+    m.scale.set(rx, ry, rz); m.position.set(x, y, z); gull.add(m); return m;
+  };
+  const body = solidMaterial(BOAT_COLORS.gullBody), wing = solidMaterial(BOAT_COLORS.gullWing), tip = solidMaterial(BOAT_COLORS.gullTip);
+  sph(0.07, 0.068, 0.15, 0, 0.17, 0, body);
+  sph(0.052, 0.05, 0.058, 0, 0.27, 0.11, body);
+  for (const s of [-1, 1]) {
+    const w = sph(0.035, 0.04, 0.15, s * 0.055, 0.19, -0.035, wing);
+    w.rotation.x = -0.18;
+  }
+  const tail = new THREE.Mesh(withStrake(new THREE.ConeGeometry(0.035, 0.13, 8), 0), tip);
+  tail.rotation.x = -Math.PI / 2 - 0.25; tail.position.set(0, 0.2, -0.19); gull.add(tail);
+  const beak = new THREE.Mesh(withStrake(new THREE.ConeGeometry(0.013, 0.07, 8), 0), solidMaterial(BOAT_COLORS.gullBeak));
+  beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.262, 0.19); gull.add(beak);
+  const legMat = solidMaterial(BOAT_COLORS.gullLeg);
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Mesh(withStrake(new THREE.CylinderGeometry(0.008, 0.008, 0.11, 6), 0), legMat);
+    leg.position.set(s * 0.025, 0.055, 0.0); gull.add(leg);
+  }
+  gull.scale.setScalar(1.6);
+  // perched on the stern rail, looking out over the port quarter
+  gull.position.set(-0.18, HULL.sheer(0) + 0.03, HULL.z(0) + 0.02);
+  gull.rotation.y = -2.2;
+  return gull;
+}
+
+const boat = buildBoat();
+boat.rotation.order = 'YXZ';
+scene.add(boat);
+
+// Mirrored copy for the water reflection: same materials, drawn only into reflRT (layer 1).
+const reflBoat = boat.clone(true);
+reflBoat.matrixAutoUpdate = false;
+reflBoat.traverse((o) => { o.layers.set(1); o.matrixAutoUpdate = o === reflBoat ? false : o.matrixAutoUpdate; });
+scene.add(reflBoat);
+const MIRROR = new THREE.Matrix4().makeScale(1, -1, 1);
+
+// ---------------------------------------------------------------------------
+// water
+// ---------------------------------------------------------------------------
+const W = {
+  uDeep: { value: new THREE.Color() }, uBase: { value: new THREE.Color() }, uSky: { value: new THREE.Color() },
+  uCrest: { value: new THREE.Color() }, uGlare: { value: new THREE.Color() }, uReflTint: { value: new THREE.Color() },
+  uGlareDir: { value: new THREE.Vector3(0, 1, 0) },
+  uGlareAmt: { value: 0 }, uGlarePow: { value: 4 }, uGlitter: { value: 0 }, uStars: { value: 0 }, uReflAmt: { value: 0 }, uCrestAmt: { value: 0 },
+  uBoatXZ: { value: new THREE.Vector2() }, uBoatDir: { value: new THREE.Vector2(0, 1) },
+  uBoatHalfLen: { value: SCENE.boatLen / 2 }, uBoatHalfBeam: { value: SCENE.boatBeam },
+  uRingSpeed: { value: SCENE.ringSpeed }, uRingLen: { value: SCENE.ringLen }, uRingDecay: { value: SCENE.ringDecay }, uRingLead: { value: SCENE.ringLead },
+  tRefl: { value: reflRT.texture }, uRes: { value: new THREE.Vector2(1, 1) },
+};
+const WATER_VERT = /* glsl */`
+varying vec3 vW;
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const WATER_FRAG = /* glsl */`
+uniform float uPass, uTime, uDotPx, uUnit;
+uniform vec3 uDeep, uBase, uSky, uCrest, uGlare, uReflTint, uGlareDir, uLightDir;
+uniform float uGlareAmt, uGlarePow, uGlitter, uStars, uReflAmt, uCrestAmt;
+uniform vec2 uBoatXZ, uBoatDir; uniform float uBoatHalfLen, uBoatHalfBeam;
+uniform float uRingSpeed, uRingLen, uRingDecay, uRingLead;
+uniform sampler2D tRefl; uniform vec2 uRes;
+varying vec3 vW;
+${GLSL_NOISE}
+${GLSL_COORD}
+
+// distance from the hull outline (a tapered capsule along the keel line)
+float hullDist(vec2 p) {
+  vec2 q = p - uBoatXZ;
+  float along = dot(q, uBoatDir);
+  float t = clamp(along, -uBoatHalfLen, uBoatHalfLen);
+  float taper = 1.0 - 0.85 * pow(max(t / uBoatHalfLen - 0.15, 0.0) / 0.85, 2.0) - 0.2 * max(-t / uBoatHalfLen, 0.0);
+  return length(q - uBoatDir * t) - uBoatHalfBeam * taper;
+}
+
+// ring height: sharp crests travelling outward from the hull, wobbled so they are not perfect
+float rings(vec2 p, out float env) {
+  float d = hullDist(p);
+  d += 0.32 * (vnoise(p * 0.55 + vec2(0.0, uTime * 0.03)) - 0.5);
+  float age = uTime + uRingLead;
+  env = exp(-max(d, 0.0) / uRingDecay) * smoothstep(0.02, 0.4, d) * (1.0 - smoothstep(-1.0, 0.0, d - age * uRingSpeed));
+  float ph = (d - uTime * uRingSpeed) / uRingLen;
+  float c = 0.5 + 0.5 * cos(6.2831853 * ph);
+  return pow(c, 6.0) * env;
+}
+
+// fine wind streaks: long along x, short along z, drifting
+float streaks(vec2 p) {
+  return 0.6 * vnoise(vec2(p.x * 0.45, p.y * 7.0) + vec2(uTime * 0.11, uTime * 0.45))
+       + 0.4 * vnoise(vec2(p.x * 1.2, p.y * 19.0) + vec2(-uTime * 0.17, uTime * 0.9));
+}
+
+void main() {
+  vec2 p = vW.xz;
+  if (uPass > 0.5) { gl_FragColor = surfaceCoord(p); return; }
+
+  float env;
+  float r = rings(p, env);
+  const float e = 0.025;
+  float ex, ez;
+  float rx = rings(p + vec2(e, 0.0), ex), rz = rings(p + vec2(0.0, e), ez);
+  float s0 = streaks(p);
+  float sx = streaks(p + vec2(e, 0.0)), sz = streaks(p + vec2(0.0, e));
+  vec2 gRing = vec2(rx - r, rz - r) / e;
+  vec2 gStreak = vec2(sx - s0, sz - s0) / e;
+  vec3 n = normalize(vec3(-(gRing.x * 0.09 + gStreak.x * 0.02), 1.0, -(gRing.y * 0.09 + gStreak.y * 0.02)));
+  vec3 nGlit = normalize(vec3(-(gRing.x * 0.12 + gStreak.x * 0.05), 1.0, -(gRing.y * 0.12 + gStreak.y * 0.11)));
+
+  vec3 V = normalize(cameraPosition - vW);
+  vec3 R = reflect(-V, n);
+  float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
+
+  vec3 c = mix(uDeep, uBase, 0.35 + 0.65 * s0);
+  c = mix(c, uSky, clamp(fres * 1.1, 0.0, 0.5));
+  c += uGlare * pow(max(dot(R, uGlareDir), 0.0), uGlarePow) * uGlareAmt;
+  float dHull = hullDist(p);
+  c = mix(c, uCrest, clamp(r * uCrestAmt * (0.45 + 1.1 * vnoise(p * 5.0 + 3.0)), 0.0, 1.0));
+
+  // reflection of the boat, displaced by the ripples
+  vec2 suv = gl_FragCoord.xy / uRes + vec2(n.x * 0.06 + (s0 - 0.5) * 0.012, -n.z * 0.09);
+  vec4 rf = texture2D(tRefl, suv);
+  c = mix(c, rf.rgb * uReflTint * 1.1, rf.a * uReflAmt * smoothstep(0.15, 0.75, s0 + 0.25 * r));
+
+  // contact shadow hugging the hull
+  c *= 1.0 - 0.5 * exp(-max(dHull, 0.0) / 0.25);
+
+  // moon / sun glitter: tight specular on the choppier normal, kept to the column of water
+  // that lies between the camera and the light, behind and in front of the boat
+  vec2 toBoat = normalize(uBoatXZ - cameraPosition.xz);
+  vec2 rel = p - cameraPosition.xz;
+  float lat = abs(rel.x * toBoat.y - rel.y * toBoat.x);
+  float colW = 0.16 * max(dot(rel, toBoat), 0.5) + 0.25;
+  float column = exp(-pow(lat / colW, 2.0));
+  vec3 Rg = reflect(-V, nGlit);
+  float gl = smoothstep(0.55, 0.9, pow(max(dot(Rg, uGlareDir), 0.0), 18.0) * (0.35 + 0.9 * s0));
+  c += uGlare * gl * column * uGlitter * 1.6;
+
+  // reflected stars: sparse surface-fixed specks that twinkle
+  vec2 sp = p * 14.0;
+  vec2 cell = floor(sp);
+  float h = hash12(cell);
+  vec2 ctr = vec2(hash12(cell + 1.7), hash12(cell + 4.3)) * 0.6 + 0.2;
+  float speck = step(length(fract(sp) - ctr), 0.16) * step(0.975, h);
+  float tw = 0.5 + 0.5 * sin(uTime * (1.5 + 3.0 * hash12(cell + 9.1)) + h * 40.0);
+  c += uGlare * speck * tw * uStars * 0.8 * smoothstep(0.3, 1.2, dHull);
+
+  gl_FragColor = vec4(c, 1.0);
+}`;
+const water = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShaderMaterial({
+  vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, uniforms: { ...U, ...W },
+}));
+water.rotation.x = -Math.PI / 2;
+scene.add(water);
+
+// ---------------------------------------------------------------------------
+// dither pass: luminance quantised to a few levels with an 8x8 ordered (Bayer) threshold,
+// indexed by surface coordinates so the pattern sticks to the water, hull and gull.
+// ---------------------------------------------------------------------------
+const POST_FRAG = /* glsl */`
+uniform sampler2D tColor, tCoord;
+uniform float uUnit, uLevels, uGamma, uInk;
+uniform int uView;
+varying vec2 vUv;
+${GLSL_NOISE}
+float bayer2(vec2 a) { a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
+float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+float bayer8(vec2 a) { return bayer4(0.5 * a) * 0.25 + bayer2(a); }
+void main() {
+  vec3 c = texture2D(tColor, vUv).rgb;
+  float Y0 = dot(c, vec3(0.299, 0.587, 0.114));
+  c *= min(1.0, 0.94 / max(Y0, 1e-3));                // keep highlights inside the top band so they stay dotted
+  vec4 k = texture2D(tCoord, vUv);
+  vec2 lv = k.zw;
+  vec2 lf = floor(lv), fr = lv - lf;
+  vec2 g = k.xy / (uUnit * exp2(lf));                  // cell coordinates at the finer octave
+  // blend the thresholds of the two neighbouring octaves (per axis) by the fractional level,
+  // so the dot grid grows or splits smoothly as surfaces approach or recede
+  float t00 = bayer8(g), t10 = bayer8(vec2(g.x * 0.5, g.y));
+  float t01 = bayer8(vec2(g.x, g.y * 0.5)), t11 = bayer8(g * 0.5);
+  vec2 w = smoothstep(0.0, 1.0, fr);
+  float t = mix(mix(t00, t10, w.x), mix(t01, t11, w.x), w.y) + 1.0 / 128.0;
+
+  float Y = dot(c, vec3(0.299, 0.587, 0.114));
+  float y = pow(clamp(Y, 0.0, 1.0), uGamma) * uLevels;
+  float lo = floor(y);
+  float q = (lo + step(t, y - lo)) / uLevels;
+  q = pow(q, 1.0 / uGamma);
+  vec3 hue = c / max(Y, 1e-3);
+  vec3 o = q > 0.0 ? hue * q : c * uInk;
+  gl_FragColor = vec4(clamp(o, 0.0, 1.0), 1.0);
+  if (uView == 1) gl_FragColor = vec4(c, 1.0);                                   // undithered colour
+  if (uView == 2) gl_FragColor = vec4(fract(g / 8.0), fract(lv.x * 0.25), 1.0);  // dither cells + level
+}`;
+const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: POST_FRAG, depthTest: false, depthWrite: false,
+  uniforms: {
+    tColor: { value: colorRT.texture }, tCoord: { value: coordRT.texture }, uUnit: U.uUnit,
+    uLevels: { value: SCENE.ditherLevels }, uGamma: { value: SCENE.ditherGamma }, uInk: { value: 0.4 }, uView: { value: 0 },
+  },
+}));
+const postScene = new THREE.Scene();
+postScene.add(post);
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+// ---------------------------------------------------------------------------
+// state, time and frame
+// ---------------------------------------------------------------------------
+const state = { time: 0, paused: false, speed: 1, slider: 0, sliderTarget: 0, fps: 0, frames: 0, lastStatus: '' };
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  colorRT.setSize(size.x, size.y); coordRT.setSize(size.x, size.y); reflRT.setSize(size.x, size.y);
+  W.uRes.value.copy(size);
+  U.uDotPx.value = Math.max(2, Math.round(SCENE.dotCss * renderer.getPixelRatio()));
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+function applyPalette(p) {
+  U.uLightDir.value.copy(p.lightDir); U.uLightCol.value.copy(p.lightCol);
+  U.uAmbSky.value.copy(p.ambSky); U.uAmbGround.value.copy(p.ambGround);
+  U.uRim.value.copy(p.rim); U.uRimAmt.value = p.rimAmt; U.uSpec.value = p.spec; U.uInterior.value = p.interior;
+  for (const k of ['deep', 'base', 'sky', 'crest', 'glare', 'reflTint']) W['u' + k[0].toUpperCase() + k.slice(1)].value.copy(p[k]);
+  W.uGlareDir.value.copy(p.glareDir);
+  W.uGlareAmt.value = p.glareAmt; W.uGlarePow.value = p.glarePow; W.uGlitter.value = p.glitter;
+  W.uStars.value = p.stars; W.uReflAmt.value = p.reflAmt; W.uCrestAmt.value = p.crestAmt;
+  post.material.uniforms.uInk.value = p.ink;
+}
+
+function placeCamera(p, t) {
+  const aspect = camera.aspect;
+  const fit = Math.max(1, 1.25 / aspect);            // pull back on narrow screens
+  const dist = p.camDist * fit;
+  const el = THREE.MathUtils.degToRad(p.camElev + 0.4 * Math.sin(t * 0.07));
+  const az = 0.03 * Math.sin(t * 0.05);
+  camera.position.set(
+    SCENE.camTarget.x + dist * Math.cos(el) * Math.sin(az),
+    dist * Math.sin(el),
+    SCENE.camTarget.z + dist * Math.cos(el) * Math.cos(az));
+  camera.lookAt(SCENE.camTarget);
+}
+
+function poseBoat(t) {
+  boat.position.set(SCENE.boatPos.x, 0.025 * Math.sin(t * 1.1) + 0.01 * Math.sin(t * 2.3 + 1.0), SCENE.boatPos.z);
+  boat.rotation.set(0.018 * Math.sin(t * 0.9 + 0.5), SCENE.boatYaw + 0.012 * Math.sin(t * 0.31), 0.03 * Math.sin(t * 1.1 + 1.3));
+  boat.updateMatrixWorld(true);
+  reflBoat.matrix.multiplyMatrices(MIRROR, boat.matrixWorld);
+  reflBoat.matrixWorld.copy(reflBoat.matrix);
+  reflBoat.updateMatrixWorld(true);
+  U.uFrameInv.value.copy(boat.matrixWorld).invert();
+  W.uBoatXZ.value.set(boat.position.x, boat.position.z);
+  W.uBoatDir.value.set(Math.sin(boat.rotation.y), Math.cos(boat.rotation.y));
+}
+
+function renderAt(t) {
+  const p = paletteAt(state.slider);
+  U.uTime.value = t;
+  applyPalette(p);
+  placeCamera(p, t);
+  poseBoat(t);
+  camera.updateMatrixWorld();
+
+  // 1) mirrored boat into the reflection target
+  U.uPass.value = 0; U.uMirror.value = 1;
+  camera.layers.set(1);
+  renderer.setRenderTarget(reflRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, camera);
+  U.uMirror.value = 0;
+  camera.layers.set(0);
+  // 2) colour
+  renderer.setRenderTarget(colorRT); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(scene, camera);
+  // 3) surface coordinates + fractal level
+  U.uPass.value = 1;
+  renderer.setRenderTarget(coordRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, camera);
+  U.uPass.value = 0;
+  // 4) dither to screen
+  renderer.setRenderTarget(null); renderer.clear(); renderer.render(postScene, postCam);
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// slider + HUD + keys
+// ---------------------------------------------------------------------------
+const rail = document.getElementById('rail'), track = document.getElementById('track'), thumb = document.getElementById('thumb');
+const hud = document.getElementById('hud');
+const hint = document.getElementById('hint');
+function touched() { hint.classList.add('gone'); }
+function sliderFromEvent(e) {
+  const r = track.getBoundingClientRect();
+  return clamp(1 - (e.clientY - r.top) / r.height, 0, 1);   // top = 1 (night), bottom = 0 (day)
+}
+let dragging = false;
+rail.addEventListener('pointerdown', (e) => { dragging = true; rail.setPointerCapture(e.pointerId); state.sliderTarget = sliderFromEvent(e); touched(); });
+rail.addEventListener('pointermove', (e) => { if (dragging) state.sliderTarget = sliderFromEvent(e); });
+rail.addEventListener('pointerup', () => { dragging = false; });
+rail.addEventListener('pointercancel', () => { dragging = false; });
+
+function nextStop() {
+  const cur = state.sliderTarget;
+  const i = PALETTE_STOPS.findIndex((s) => s > cur + 1e-3);
+  return i < 0 ? PALETTE_STOPS[0] : PALETTE_STOPS[i];
+}
+function restart() { state.time = 0; state.paused = false; }
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;                       // leave browser shortcuts alone
+  if (e.code === 'Space' && e.target.closest?.('button, input')) return;  // Space presses the focused control
+  if (e.code === 'KeyP') state.sliderTarget = nextStop();
+  else if (e.code === 'Space') { state.paused = !state.paused; e.preventDefault(); }
+  else if (e.code === 'KeyR') restart();
+  else return;
+  touched();
+});
+window.addEventListener('resize', resize);
+
+/* ---------- panel ---------- */
+const menu = document.getElementById('menu');
+const panel = document.getElementById('panel');
+panel.addEventListener('submit', (e) => e.preventDefault());
+menu.addEventListener('click', () => {
+  const open = panel.hidden;
+  panel.hidden = !open;
+  menu.setAttribute('aria-expanded', String(open));
+  touched();
+});
+
+const palButtons = [...panel.querySelectorAll('[data-pal]')];
+const motionButtons = [...panel.querySelectorAll('[data-motion]')];
+for (const b of palButtons) b.addEventListener('click', () => { state.sliderTarget = Number(b.dataset.pal); });
+for (const b of motionButtons) b.addEventListener('click', () => { state.paused = b.dataset.motion === 'pause'; });
+document.getElementById('restart').addEventListener('click', restart);
+
+function slider(id, fmt, onChange) {
+  const input = document.getElementById(id);
+  const out = document.getElementById(`${id}-v`);
+  input.addEventListener('input', () => {
+    const v = Number(input.value);
+    out.textContent = fmt(v);
+    onChange(v);
+  });
+}
+slider('dot', (v) => `${v.toFixed(1)} px`, (v) => { SCENE.dotCss = v; resize(); });
+slider('levels', (v) => String(v), (v) => { post.material.uniforms.uLevels.value = v; });
+slider('speed', (v) => `${v.toFixed(1)}×`, (v) => { state.speed = v; });
+
+// Keys, the rail and the test hook change the same state, so the pressed buttons follow it here.
+let shownControls = '';
+function syncControls() {
+  let pal = 0;
+  for (let i = 1; i < PALETTE_STOPS.length; i++) {
+    if (Math.abs(PALETTE_STOPS[i] - state.sliderTarget) < Math.abs(PALETTE_STOPS[pal] - state.sliderTarget)) pal = i;
+  }
+  const key = `${pal} ${state.paused}`;
+  if (key === shownControls) return;
+  shownControls = key;
+  palButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === pal)));
+  for (const b of motionButtons) b.setAttribute('aria-pressed', String((b.dataset.motion === 'pause') === state.paused));
+}
+
+function updateHud(p) {
+  thumb.style.top = `${(1 - state.slider) * 100}%`;
+  const fps = state.fps ? state.fps.toFixed(0) : '--';
+  hud.textContent = `dither boat · ${p.name}${state.paused ? ' · paused' : ''}\n` +
+    `t ${state.time.toFixed(1)} s · ${fps} fps · dot ${U.uDotPx.value}px`;
+  syncControls();
+}
+
+function status(p) {
+  const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+  return `ok t=${state.time.toFixed(3)} palette=${p.name} slider=${state.slider.toFixed(3)} ` +
+    `buffer=${s.x}x${s.y} dot=${U.uDotPx.value}px paused=${state.paused}`;
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  // Reduced motion holds the water, the boat and the gull still and jumps straight to a new palette.
+  if (!state.paused && !reduceMotion.matches) state.time += dt * state.speed;
+  state.slider += (state.sliderTarget - state.slider) * (1 - Math.exp(-dt * SCENE.sliderEase));
+  if (reduceMotion.matches || Math.abs(state.sliderTarget - state.slider) < 1e-4) state.slider = state.sliderTarget;
+  const p = renderAt(state.time);
+  if (dt > 1e-3) state.fps =state.fps ? lerp(state.fps, 1 / dt, 0.05) : 1 / dt;
+  state.frames++;
+  updateHud(p);
+  requestAnimationFrame(frame);
+}
+
+// Test hook: draw one exact moment synchronously (pauses the clock so the frame stays on screen).
+window.__app = {
+  drawAt(t, slider) {
+    state.paused = true;
+    state.time = t;
+    if (typeof slider === 'number') { state.slider = state.sliderTarget = clamp(slider, 0, 1); }
+    const p = renderAt(t);
+    updateHud(p);
+    state.lastStatus = status(p);
+    return state.lastStatus;
+  },
+  // test: where a boat-local point lands on screen (CSS px) for the last drawn frame
+  projectBoatPoint(x, y, z) {
+    const v = new THREE.Vector3(x, y, z).applyMatrix4(boat.matrixWorld).project(camera);
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (0.5 - v.y * 0.5) * window.innerHeight };
+  },
+  setSlider(v) { state.slider = state.sliderTarget = clamp(v, 0, 1); return state.slider; },
+  state: () => ({ ...state }),
+  palettes: PALETTES.map((p) => p.name),
+  // debug: 0 dithered, 1 raw colour pass, 2 dither cell coordinates
+  view(v) { post.material.uniforms.uView.value = v | 0; return v | 0; },
+};
+
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
