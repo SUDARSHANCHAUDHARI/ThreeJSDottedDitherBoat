@@ -1,8 +1,8 @@
-# DottedDitherBoat Repository Instructions
+# ThreeJSDottedDitherBoat Repository Instructions
 
 ## Scope
 
-DottedDitherBoat is a single static page, `index.html`, with no build step and no asset files: the boat, the gull and the water are all built in code. Node checks live in `checks/`. Its runtime is three.js r170 (ES modules from jsDelivr through an import map, pinned to an exact version) and Google Fonts. Do not add a framework, bundler, backend or analytics unless the project owner explicitly asks.
+ThreeJSDottedDitherBoat is a single static page, `index.html`, with no build step and no asset files: the boat, the gull and the water are all built in code. Node checks live in `checks/`. Its runtime is three.js r170 (ES modules from jsDelivr through an import map, pinned to an exact version) and Google Fonts. Do not add a framework, bundler, backend or analytics unless the project owner explicitly asks.
 
 ## Behavior contracts
 
@@ -10,7 +10,7 @@ DottedDitherBoat is a single static page, `index.html`, with no build step and n
 - Each surface's level is `log2(fwidth * uDotPx / uUnit)`, so one dither cell covers about **Dot size** CSS pixels at any distance; the pass blends the two neighbouring octaves by the fractional level so dots grow and split smoothly.
 - `bayer8` is the textbook 8x8 Bayer matrix (row 0: 0 32 8 40 2 34 10 42, over 64) and repeats every 8 cells. Thresholds sit at rank/64 + 1/128, so an 8x8 tile averages back to the input tone to within 1/128 of a band.
 - The slider runs from 0 (day, sun, bottom of the rail) through 0.5 (sunset) to 1 (night, moon, top). `paletteAt` eases between stops with smoothstep. Camera distance and height are part of each palette: the camera moves back from 6.4 (day) to 7.4 (sunset) to 9.4 (night). Moon glitter and reflected stars belong to night.
-- Colour management is off and the output is linear, so the palette hex values reach the screen as written. The terminal version in `PythonProjects/DottedDitherBoatTerminal` uses the same palette values; keep the two in step.
+- Colour management is off and the output is linear, so the palette hex values reach the screen as written. The terminal version in `PythonProjects/PythonDottedDitherBoatTerminal` uses the same palette values; keep the two in step.
 - The left rail stays: drag it to pick a time of day. `P` jumps to the next palette, `Space` pauses, `R` restarts the clock. Keys with Cmd, Ctrl or Alt are left to the browser, and `Space` on a focused button presses that button.
 - The hamburger button opens and closes the settings with correct `aria-expanded`. The panel's palette and Play/Pause buttons follow the state, whether the rail, a key, the panel or the test hook changed it. The rail, the button and the open panel never overlap, down to a 375 px wide phone.
 - `window.__app.drawAt(t, slider)` draws one exact frame synchronously and pauses the clock; browser tests depend on it, because background tabs do not run `requestAnimationFrame`. Keep it and the rest of `window.__app`.
